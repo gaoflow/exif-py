@@ -460,27 +460,46 @@ class ExifHeader:
 
         self.tags["TIFFThumbnail"] = tiff
 
+    def _thumbnail_tag_int(self, tag_name: str) -> Optional[int]:
+        """Return the first integer value for a thumbnail tag."""
+        tag = self.tags.get(tag_name)
+        if not tag:
+            return None
+
+        try:
+            value = tag.values[0]
+        except (IndexError, TypeError):
+            logger.warning("Invalid thumbnail tag %s", tag_name)
+            return None
+
+        if not isinstance(value, int):
+            logger.warning("Invalid thumbnail tag %s: %r", tag_name, value)
+            return None
+
+        return value
+
     def extract_jpeg_thumbnail(self) -> None:
         """
         Extract JPEG thumbnail.
 
         (Thankfully the JPEG data is stored as a unit.)
         """
-        thumb_offset = self.tags.get("Thumbnail JPEGInterchangeFormat")
-        thumb_length = self.tags.get("Thumbnail JPEGInterchangeFormatLength")
-        if thumb_offset and thumb_length:
-            self.file_handle.seek(self.offset + thumb_offset.values[0])
-            size = thumb_length.values[0]
+        thumb_offset = self._thumbnail_tag_int("Thumbnail JPEGInterchangeFormat")
+        thumb_length = self._thumbnail_tag_int("Thumbnail JPEGInterchangeFormatLength")
+        if thumb_offset is not None and thumb_length is not None:
+            self.file_handle.seek(self.offset + thumb_offset)
+            size = thumb_length
             self.tags["JPEGThumbnail"] = self.file_handle.read(size)
 
         # Sometimes in a TIFF file, a JPEG thumbnail is hidden in the MakerNote
         # since it's not allowed in a uncompressed TIFF IFD
         if "JPEGThumbnail" not in self.tags:
-            thumb_offset = self.tags.get("MakerNote JPEGThumbnail")
-            if thumb_offset:
-                self.file_handle.seek(self.offset + thumb_offset.values[0])
+            thumb_offset = self._thumbnail_tag_int("MakerNote JPEGThumbnail")
+            thumb_tag = self.tags.get("MakerNote JPEGThumbnail")
+            if thumb_offset is not None and thumb_tag:
+                self.file_handle.seek(self.offset + thumb_offset)
                 self.tags["JPEGThumbnail"] = self.file_handle.read(
-                    thumb_offset.field_length
+                    thumb_tag.field_length
                 )
 
     def decode_maker_note(self) -> None:

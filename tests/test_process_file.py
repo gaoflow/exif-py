@@ -1,12 +1,16 @@
 """Basic tests."""
 
 import logging
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 
 import exifread
 from exifread import DEFAULT_STOP_TAG
+from exifread.core.exif_header import ExifHeader
+from exifread.core.ifd_tag import IfdTag
+from exifread.tags.fields import FieldType
 
 RESOURCES_ROOT = Path(__file__).parent / "resources"
 
@@ -66,6 +70,38 @@ def test_thumbnail_extract(details):
     with open(file_path, "rb") as fh:
         tags = exifread.process_file(fh=fh, extract_thumbnail=True, details=details)
     assert len(tags["JPEGThumbnail"]) == 1378
+
+
+def test_malformed_jpeg_thumbnail_offset_is_skipped(caplog):
+    header = ExifHeader(
+        file_handle=BytesIO(b"\x00" * 16),
+        endian="I",
+        offset=0,
+        fake_exif=0,
+        strict=False,
+    )
+    header.tags["Thumbnail JPEGInterchangeFormat"] = IfdTag(
+        printable="(1, 2)",
+        tag=0x0201,
+        field_type=FieldType.LONG,
+        values=[(1, 2)],
+        field_offset=0,
+        field_length=4,
+    )
+    header.tags["Thumbnail JPEGInterchangeFormatLength"] = IfdTag(
+        printable="4",
+        tag=0x0202,
+        field_type=FieldType.LONG,
+        values=[4],
+        field_offset=0,
+        field_length=4,
+    )
+
+    caplog.set_level(logging.WARNING)
+    header.extract_jpeg_thumbnail()
+
+    assert "JPEGThumbnail" not in header.tags
+    assert "Invalid thumbnail tag Thumbnail JPEGInterchangeFormat" in caplog.text
 
 
 @pytest.mark.parametrize("details", (True, False))
